@@ -402,10 +402,28 @@ class PIC18 {
       case R.TBLPTRU: r[addr] = v & 0x3F; return;
       case R.ADCON0:
         r[addr] = v & 0xFD;
-        if ((v & 0x05) === 0x05) { if (this.adcRemain <= 0) this.startAdc(); }
-        else if (!(v & 0x04)) this.adcRemain = 0;
-        if ((v & 0x04) && !(v & 0x01)) { r[addr] &= ~0x04; this.warnOnce('adoff', 'ADC conversion started with ADON = 0: nothing happens until ADCON0bits.ADON = 1'); }
+
+        if (!(v & 0x01)) {
+          // ADC disabled: abort any active conversion.
+          this.adcRemain = 0;
+          r[addr] &= ~0x04;
+
+          if (v & 0x04) {
+            this.warnOnce('adoff',
+              'ADC conversion requested while ADON = 0.');
+          }
+
+        } else if (!(v & 0x04)) {
+          // GO/DONE cleared: cancel conversion.
+          this.adcRemain = 0;
+
+        } else if (this.adcRemain <= 0) {
+          // Start a new ADC conversion.
+          this.startAdc();
+        }
+
         return;
+
       case R.ADCON1: r[addr] = v & 0xCF; if (this.onOutput) this.onOutput(); return;
       case R.INTCON2: r[addr] = v & 0xF5; this.checkRB0(); return;
       case R.INTCON3: r[addr] = v & 0xDB; return;
@@ -726,7 +744,24 @@ class PIC18 {
     const r = this.ram;
     const ch = (r[R.ADCON0] >> 3) & 7;
     const pcfg = r[R.ADCON1] & 0x0F;
-    const vin = this.env.volts[ch] || 0;
+    
+    const [port, bit] = AN_PIN[ch];
+    const name = 'R' + 'ABCDE'[port] + bit;
+    let vin = this.env.volts[ch] || 0;
+
+    if (this.isOutput(port, bit)) {
+      // Idealised output voltage.
+      vin = this.outHigh(port, bit) ? 5.0 : 0.0;
+
+      this.warnOnce('adc-output-' + ch,
+        `AN${ch} (${name}) is configured as an output. ADC reads the driven output level, not the sensor.`);
+
+    } else if (!(this.analogMask() & (1 << ch))) {
+      // Digital configuration does not disable ADC conversion.
+      this.warnOnce('adc-digital-' + ch,
+        `AN${ch} (${name}) is configured as digital. Check ADCON1.PCFG; analogue voltage may cause excess input-buffer current.`);
+    }
+
     const vrefp = PCFG_VREFP.has(pcfg) ? this.env.volts[3] : 5.0;
     const vrefm = PCFG_VREFM.has(pcfg) ? this.env.volts[2] : 0.0;
     let code = vrefp > vrefm ? Math.floor((vin - vrefm) / (vrefp - vrefm) * 1024) : 0;
