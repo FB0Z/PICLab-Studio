@@ -462,6 +462,23 @@ class PIC18 {
     return 0;
   }
 
+
+  // Skip the next instruction, including its second word if present.
+  skipNext() {
+    const next = this.fetch(this.pc);
+
+    const twoWords =
+      (next & 0xF000) === 0xC000 || // MOVFF
+      (next & 0xFE00) === 0xEC00 || // CALL
+      (next & 0xFFC0) === 0xEE00 || // LFSR
+      (next & 0xFF00) === 0xEF00;   // GOTO
+
+    this.pc = (this.pc + (twoWords ? 4 : 2)) & 0x1FFFFE;
+
+    return twoWords ? 3 : 2;
+  }
+
+
   // ---------- execution ----------
   step() {
     if (this.halted) return 0;
@@ -546,7 +563,7 @@ class PIC18 {
           case 0: this.dest(d, ea, this.add(this.W, v, this.C)); break;   // ADDWFC
           case 1: this.dest(d, ea, this.add(this.W, v, 0)); break;        // ADDWF
           case 2: this.dest(d, ea, this.add(v, 1, 0)); break;             // INCF
-          case 3: res = (v - 1) & 0xFF; this.dest(d, ea, res); if (res === 0) { this.pc += 2; cyc = 2; } break; // DECFSZ
+          case 3: res = (v - 1) & 0xFF; this.dest(d, ea, res); if (res === 0) { cyc = this.skipNext(); } break; // DECFSZ
         }
         break;
       case 0x3: ea = this.resolve(this.fa(f, a)); v = this.read(ea);
@@ -554,15 +571,15 @@ class PIC18 {
           case 0: { const c = this.C; res = (v >> 1) | (c << 7); this.dest(d, ea, res); this.nz(res); r[R.STATUS] = (r[R.STATUS] & ~1) | (v & 1); break; } // RRCF
           case 1: { const c = this.C; res = ((v << 1) | c) & 0xFF; this.dest(d, ea, res); this.nz(res); r[R.STATUS] = (r[R.STATUS] & ~1) | (v >> 7); break; } // RLCF
           case 2: this.dest(d, ea, ((v << 4) | (v >> 4)) & 0xFF); break;  // SWAPF
-          case 3: res = (v + 1) & 0xFF; this.dest(d, ea, res); if (res === 0) { this.pc += 2; cyc = 2; } break; // INCFSZ
+          case 3: res = (v + 1) & 0xFF; this.dest(d, ea, res); if (res === 0) { cyc = this.skipNext(); } break; // INCFSZ
         }
         break;
       case 0x4: ea = this.resolve(this.fa(f, a)); v = this.read(ea);
         switch ((w >> 10) & 3) {
           case 0: res = ((v >> 1) | (v << 7)) & 0xFF; this.dest(d, ea, res); this.nz(res); break; // RRNCF
           case 1: res = ((v << 1) | (v >> 7)) & 0xFF; this.dest(d, ea, res); this.nz(res); break; // RLNCF
-          case 2: res = (v + 1) & 0xFF; this.dest(d, ea, res); if (res !== 0) { this.pc += 2; cyc = 2; } break; // INFSNZ
-          case 3: res = (v - 1) & 0xFF; this.dest(d, ea, res); if (res !== 0) { this.pc += 2; cyc = 2; } break; // DCFSNZ
+          case 2: res = (v + 1) & 0xFF; this.dest(d, ea, res); if (res !== 0) { cyc = this.skipNext(); } break; // INFSNZ
+          case 3: res = (v - 1) & 0xFF; this.dest(d, ea, res); if (res !== 0) { cyc = this.skipNext(); } break; // DCFSNZ
         }
         break;
       case 0x5: ea = this.resolve(this.fa(f, a)); v = this.read(ea);
@@ -575,10 +592,10 @@ class PIC18 {
         break;
       case 0x6: ea = this.resolve(this.fa(f, a));
         switch ((w >> 9) & 7) {
-          case 0: if (this.read(ea) < this.W) { this.pc += 2; cyc = 2; } break;     // CPFSLT
-          case 1: if (this.read(ea) === this.W) { this.pc += 2; cyc = 2; } break;   // CPFSEQ
-          case 2: if (this.read(ea) > this.W) { this.pc += 2; cyc = 2; } break;     // CPFSGT
-          case 3: if (this.read(ea) === 0) { this.pc += 2; cyc = 2; } break;        // TSTFSZ
+          case 0: if (this.read(ea) < this.W) { cyc = this.skipNext(); } break;     // CPFSLT
+          case 1: if (this.read(ea) === this.W) { cyc = this.skipNext(); } break;   // CPFSEQ
+          case 2: if (this.read(ea) > this.W) { cyc = this.skipNext(); } break;     // CPFSGT
+          case 3: if (this.read(ea) === 0) { cyc = this.skipNext(); } break;        // TSTFSZ
           case 4: this.write(ea, 0xFF); break;                                       // SETF
           case 5: this.write(ea, 0); r[R.STATUS] |= 4; break;                        // CLRF
           case 6: v = this.read(ea); this.write(ea, this.add(0, (~v) & 0xFF, 1)); break; // NEGF
@@ -591,8 +608,8 @@ class PIC18 {
         if (hi === 0x7) this.write(ea, v ^ (1 << b));                    // BTG
         else if (hi === 0x8) this.write(ea, v | (1 << b));               // BSF
         else if (hi === 0x9) this.write(ea, v & ~(1 << b));              // BCF
-        else if (hi === 0xA) { if ((v >> b) & 1) { this.pc += 2; cyc = 2; } }   // BTFSS
-        else { if (!((v >> b) & 1)) { this.pc += 2; cyc = 2; } }               // BTFSC
+        else if (hi === 0xA) { if ((v >> b) & 1) { cyc = this.skipNext(); } }   // BTFSS
+        else { if (!((v >> b) & 1)) { cyc = this.skipNext(); } }               // BTFSC
         break;
       }
       case 0xC: {                                                         // MOVFF
