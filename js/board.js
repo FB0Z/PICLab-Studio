@@ -1,7 +1,5 @@
 
 
-
-
 // PICLab Studio — virtual crossroads board: drawing, inputs, checks, timeline, file loading.
 {
 const DEMO_HEX = window.DEMO_HEX;   // from js/demo-hex.js
@@ -525,6 +523,37 @@ function buildLabTools() {
   if(details) { const items=details.querySelectorAll('li'); if(items[1]) items[1].textContent='Emulator validation is ongoing. Existing comparison scripts cover selected instruction and timer cases; this build has not been certified against hardware.'; if(items[5]) items[5].textContent='Not modelled: electrical loading, short circuits, physical damage, EEPROM writes and serial/CCP peripherals. Input faults are idealised.'; }
 }
 window.addEventListener('blur',()=>{S.mouseBtn=false;btnChanged();});
+// Read-only hardware snapshots and board-input controls for hardware-lab.js.
+// No PORT reads here: they may consume random input samples or affect registers.
+window.PICLabHardware = Object.freeze({
+  snapshot() {
+    const r = cpu.ram, R = PIC18.REG;
+    return {
+      time: cpu.time, running: S.running, halted: cpu.halted,
+      firmware: S.fileName, fosc: cpu.foscHz, fcy: cpu.fcy,
+      oscillator: cpu.configSummary().fosc, lvp: cpu.configSummary().lvp,
+      tris: Array.from(r.slice(R.TRISA, R.TRISE + 1)),
+      lat: Array.from(r.slice(R.LATA, R.LATE + 1)),
+      analogMask: cpu.analogMask(), adcon0: r[R.ADCON0], adcon1: r[R.ADCON1],
+      adresh: r[R.ADRESH], adresl: r[R.ADRESL],
+      pullups: cpu.pullupsOn(), pedPressed: cpu.env.pedPressed,
+      buttonHeld: S.holdBtn, buttonFault: S.buttonFault,
+      sensors: [0,1,2,3].map(ch => {
+        const k = Object.keys(AP).find(k => anOf(k) === ch);
+        return { requested: AP[k].v, effective: cpu.env.volts[ch], fault: S.faults[ch], approach: apName[k] };
+      })
+    };
+  },
+  setSensor(ch, voltage) {
+    if (!Number.isInteger(ch) || ch < 0 || ch > 3 || !Number.isFinite(voltage)) return;
+    const k = Object.keys(AP).find(k => anOf(k) === ch);
+    if (k) setV(k, voltage);
+  },
+  holdButton(pressed) {
+    S.holdBtn = !!pressed; $('hold').checked = S.holdBtn; btnChanged();
+  }
+});
+
 drawBoard();
 buildLabTools();
 setV('W', 2.0); setV('N', 2.0); setV('E', 0.2); setV('S', 2.0);
