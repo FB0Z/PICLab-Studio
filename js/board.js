@@ -1,5 +1,8 @@
 
 
+
+
+
 // PICLab Studio — virtual crossroads board: drawing, inputs, checks, timeline, file loading.
 {
 const DEMO_HEX = window.DEMO_HEX;   // from js/demo-hex.js
@@ -160,8 +163,26 @@ function word(L) {
   for (let ch=0; ch<4; ch++) if (cpu.env.volts[ch] > 1.4) w |= 1 << (23+ch);
   return w;
 }
+// Instrument taps: record logical outputs and external inputs without reading PORT.
+const scopeListeners = new Set();
+let scopeEpoch = 0;
+function scopeSample() {
+  const outputs = [[3,7],[3,6],[3,5],[3,4],[3,3],[3,2],
+    [3,0],[4,0],[1,2],[3,1],[4,1],[1,3],[1,4],[1,5],[1,6],[1,7]];
+  return {epoch:scopeEpoch, t:cpu.time, cycles:cpu.cycles, firmware:S.fileName, fosc:cpu.foscHz,
+    values:[...outputs.map(([port,bit])=>cpu.isOutput(port,bit)?o(port,bit):null),
+      cpu.env.pedPressed?0:1, ...cpu.env.volts.slice(0,4)]};
+}
+function emitScope() {
+  if (!scopeListeners.size) return;
+  const sample=scopeSample();
+  for (const listener of scopeListeners) {
+    try { listener(sample); } catch (err) { console.error('Instrument capture error',err); }
+  }
+}
 function record() {
   if (S.loading) return;
+  emitScope();
   const t = cpu.time, L = lampState(), w = word(L);
   if (w === S.lastWord) return;
   S.lastWord = w;
@@ -406,6 +427,7 @@ function frame(now) {
 
 // ---------- loading ----------
 function resetTrackers() {
+  scopeEpoch++;
   S.tl = []; S.events = []; S.lastWord = -1; S.seq = {}; S.resets = 0; S.warnings = 0; S.logDirty = true;
   S.errorCount = 0; S.diagnostics = {}; S.traceDropped = 0; S.eventDropped = 0; S.rng = S.seed; S.noiseTick = -1;
   S.conflicts = { n: 0, mainSide: 0, mainPed: 0, sidePed: 0, active: false, start: 0, longest: 0, pairs: {} };
@@ -526,6 +548,12 @@ window.addEventListener('blur',()=>{S.mouseBtn=false;btnChanged();});
 // Read-only hardware snapshots and board-input controls for hardware-lab.js.
 // No PORT reads here: they may consume random input samples or affect registers.
 window.PICLabHardware = Object.freeze({
+  scopeSample,
+  subscribeScope(listener) {
+    if (typeof listener !== 'function') throw new TypeError('Expected capture listener');
+    scopeListeners.add(listener);
+    return () => scopeListeners.delete(listener);
+  },
   snapshot() {
     const r = cpu.ram, R = PIC18.REG;
     return {
