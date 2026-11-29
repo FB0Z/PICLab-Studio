@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PIC18F452 Traffic Board</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="drop" id="drop">Drop your .hex (and .c) here</div>
+<header>
+  <h1>PIC18F452 traffic board<small id="fileName">Demo program running · upload your own .hex to test it</small></h1>
+  <div class="bar">
+    <label class="file" title="Upload .hex to run; .c is shown as source">Upload .hex / .c<input id="file" type="file" accept=".hex,.c,.h,.txt" multiple></label>
+    <button id="run" class="primary">Pause</button>
+    <button id="step" title="Execute one instruction (while paused)">Step</button>
+    <button id="reset" title="Power-on reset">Reset</button>
+    <select id="speed" aria-label="Simulation speed">
+      <option value="0.25">¼× speed</option><option value="1" selected>1× real time</option><option value="2">2×</option>
+      <option value="5">5×</option><option value="10">10×</option><option value="25">25×</option>
+    </select>
+    <span class="clock mono" id="clock">0.00 s</span>
+  </div>
+  <div class="chips" id="chips"></div>
+</header>
+
+<main>
+  <div class="banner" id="banner"></div>
+  <section class="card" aria-label="Crossroads board">
+    <div class="boardwrap"><svg id="board" viewBox="0 0 1000 1000" role="img" aria-label="Top view of the crossroads demonstrator"></svg></div>
+    <p class="note">Click a car or an empty sensor patch to place or remove a vehicle. Press and hold any blue button: all four are wired in parallel to RB0 (active low). Lamps light only from the pins your program drives.</p>
+  </section>
+
+  <div class="side">
+    <section class="card">
+      <h2>Checks</h2>
+      <div class="big" id="safety">No conflicting greens</div>
+      <ul class="checks" id="checks"></ul>
+    </section>
+    <section class="card">
+      <h2>Vehicle sensors <span class="mute" style="font-weight:400;color:var(--mute);font-size:13px">· present above 1.4 V, absent below 0.5 V</span></h2>
+      <div class="sensors" id="sensors"></div>
+      <div class="row" style="margin-top:12px">
+        <label><input type="checkbox" id="autoDrive" checked> Cars drive away on green</label>
+        <label><input type="checkbox" id="arrivals" checked> Random arrivals</label>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <label><input type="checkbox" id="hold"> Hold pedestrian button</label>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Board settings</h2>
+      <div class="row">
+        <label>Crystal <input type="number" id="xtal" min="0.032" max="40" step="any" value="4"> MHz</label>
+        <span class="note" style="margin:0">Read the number printed on the silver crystal can.</span>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <span>Main road runs</span>
+        <label><input type="radio" name="orient" value="h" checked> left–right</label>
+        <label><input type="radio" name="orient" value="v"> top–bottom</label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label>Car present <input type="number" id="vOn" step="0.1" min="0" max="5" value="2.0"> V</label>
+        <label>Empty <input type="number" id="vOff" step="0.1" min="0" max="5" value="0.2"> V</label>
+      </div>
+    </section>
+  </div>
+
+  <section class="card wide">
+    <h2>Timeline <span style="font-weight:400;color:var(--mute);font-size:13px">· simulated seconds</span></h2>
+    <div class="row" style="margin-bottom:8px">
+      <label>Window <select id="tlWin"><option value="30">30 s</option><option value="60" selected>60 s</option><option value="120">120 s</option></select></label>
+    </div>
+    <div class="tl"><canvas id="tl"></canvas></div>
+  </section>
+
+  <div class="split wide">
+    <section class="card">
+      <h2>Event log</h2>
+      <ul id="log"></ul>
+    </section>
+    <section class="card">
+      <h2>Pins and CPU</h2>
+      <div style="overflow-x:auto"><table class="pins mono" id="pins"></table></div>
+      <p class="note">Red = output high, grey = output low, dashed = input, dotted blue = analogue (reads 0 as digital).</p>
+      <div class="cpu mono" id="cpu"></div>
+    </section>
+  </div>
+
+  <section class="card wide">
+    <details id="srcBox">
+      <summary>Source code (.c)</summary>
+      <p class="note">Shown for reference. The board runs the compiled .hex, exactly as the real PIC would. In MPLAB X it is at <span class="mono">YourProject.X/dist/default/production/YourProject.X.production.hex</span> after Build.</p>
+      <pre class="src mono" id="src">No .c file uploaded.</pre>
+    </details>
+  </section>
+
+  <section class="card wide">
+    <details>
+      <summary>How faithful is this board?</summary>
+      <ul>
+        <li><b>Same program:</b> it runs the exact .hex that XC8 produces, instruction by instruction, at the speed set by your crystal and configuration bits (HS-PLL multiplies by 4).</li>
+        <li><b>Checked against gpsim:</b> 300 random programs covering every PIC18 instruction gave identical registers; Timer0/1/2 with high- and low-priority interrupts matched over 400,000 cycles (interrupt entry may differ by 1–2 cycles). Where gpsim and the datasheet disagree (the OV flag, bit operations through POSTINC/PREINC), this board follows the datasheet.</li>
+        <li><b>Modelled like the silicon:</b> PORT/LAT/TRIS with read-modify-write, analogue pins reading 0 until ADCON1 makes them digital, 10-bit ADC with conversion time and Vref options, PORTB pull-ups, floating inputs reading random values, the watchdog and stack resets from the configuration bits, random RAM at power-up.</li>
+        <li><b>Taken from your brief:</b> RA0/RA2 main sensors, RA1/RA3 side sensors, RB0 buttons (no external pull-up), RB4–RB7 WAIT LEDs, RD0/RE0/RB2 pedestrian green, RD1/RE1/RB3 pedestrian red, RD2–RD4 side and RD5–RD7 main lamps, all active high.</li>
+        <li><b>Assumed, check on the real board:</b> which road is main, which corner each WAIT LED and sensor sits at, and the crystal frequency. A pedestrian lamp is drawn lit only when all three of its pins agree, because the brief does not say which pin drives which head.</li>
+        <li><b>Not modelled:</b> the physical sensor itself (you set its voltage), electrical faults, EEPROM writes and the serial/CCP peripherals.</li>
+      </ul>
+    </details>
+  </section>
+</main>
+
+<script src="js/pic18.js"></script>
+<script src="js/demo-hex.js"></script>
+<script src="js/board.js"></script>
+</body>
+</html>

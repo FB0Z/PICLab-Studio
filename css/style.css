@@ -1,0 +1,78 @@
+/* VOICE: a lab instrument — calm, exact, nothing decorative that isn't the board itself.
+   IDEA: the university's MDF crossroads demonstrator, seen from above, wired to a PIC.
+   PICTURE: the board, large, lamps lit only by the pins your .hex drives.
+   COLOUR and TYPE: MDF tan, PLA red, button blue on a dark bench; IBM Plex Sans + Mono for registers.
+   LAYOUT: controls strip, board beside checks and inputs, then timeline, log, pins, source. */
+:root{color-scheme:light dark;
+--bg:light-dark(#eef0f2,#15181c);--panel:light-dark(#ffffff,#1e2228);--ink:light-dark(#14171b,#e9ecef);
+--mute:light-dark(#5b6570,#9aa4ae);--line:light-dark(#d7dbe0,#2e343c);--pla:#ff3d3d;--blue:#2350d8;
+--ok:light-dark(#0f7a3d,#3ccf7a);--warn:light-dark(#9a5b00,#ffb347);--bad:light-dark(#c0141c,#ff5a5f);
+--mdf:#d9b58c;--etch:#9b6b3f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+.mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
+header{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:14px max(3vw,14px);background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+h1{font-size:20px;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.01em}
+h1 small{display:block;font-size:13px;font-weight:400;color:var(--mute);margin-top:3px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select,input[type=number],.file{font:inherit;font-size:15px;min-height:40px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:6px 12px;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible,.file:focus-within{outline:3px solid var(--blue);outline-offset:2px}
+button.primary{background:var(--pla);border-color:var(--pla);color:#fff;font-weight:600;min-width:92px}
+.file{display:inline-flex;align-items:center;gap:8px;background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+.clock{font-size:22px;font-weight:500;min-width:7.5ch;text-align:right}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:13px;padding:3px 9px;border-radius:99px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.chip.warn{color:var(--warn);border-color:currentColor}.chip.ok{color:var(--ok);border-color:currentColor}
+main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:18px;padding:18px max(3vw,14px);max-width:1500px;margin:0 auto}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.card h2{font-size:16px;margin:0 0 10px;font-weight:600}
+.boardwrap{position:relative;background:#2a2622;border-radius:14px;padding:10px}
+#board{display:block;width:100%;height:auto;max-height:82vh;touch-action:manipulation}
+.side{display:flex;flex-direction:column;gap:18px}
+.big{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:10px;border:2px solid var(--ok);color:var(--ok);font-weight:600;font-size:17px}
+.big.bad{border-color:var(--bad);color:var(--bad);animation:pulse 1s infinite}
+@keyframes pulse{50%{background:color-mix(in srgb,var(--bad) 12%,transparent)}}
+@media (prefers-reduced-motion:reduce){.big.bad{animation:none}}
+.checks{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+.checks li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;font-size:14px}
+.checks b{font-weight:600}
+.dot{width:12px;height:12px;border-radius:50%;margin-top:5px;background:var(--ok)}
+.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}.dot.idle{background:var(--line)}
+.sensors{display:grid;gap:10px}
+.sens{display:grid;grid-template-columns:7.2em minmax(0,1fr) 4.2em;gap:10px;align-items:center;font-size:14px}
+.sens input{width:100%;accent-color:var(--blue);height:28px}
+.sens .v{text-align:right}
+.sens .lab small{display:block;color:var(--mute);font-size:12.5px}
+.row{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:14px}
+.row label{display:inline-flex;gap:6px;align-items:center;min-height:32px}
+input[type=checkbox],input[type=radio]{width:18px;height:18px;accent-color:var(--blue)}
+input[type=number]{width:6.5em;cursor:text}
+.wide{grid-column:1/-1}
+.tl{position:relative;height:300px}
+.tl canvas{position:absolute;inset:0;width:100%;height:100%}
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+#log{list-style:none;margin:0;padding:0;max-height:330px;overflow:auto;font-size:14px}
+#log li{display:grid;grid-template-columns:5.6em minmax(0,1fr);gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}
+#log .t{color:var(--mute);text-align:right}
+#log .bad{color:var(--bad)}#log .warn{color:var(--warn)}
+.pins{width:100%;border-collapse:collapse;font-size:13px}
+.pins th,.pins td{padding:3px 2px;text-align:center;border-bottom:1px solid var(--line)}
+.pins th:first-child,.pins td:first-child{text-align:left;padding-left:0}
+.pin{display:inline-block;min-width:2.1em;padding:1px 3px;border-radius:4px}
+.pin.o1{background:var(--pla);color:#fff}.pin.o0{background:color-mix(in srgb,var(--mute) 22%,transparent)}
+.pin.i{outline:1px dashed var(--mute)}.pin.an{color:var(--blue);outline:1px dotted var(--blue)}
+.cpu{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;margin-top:10px;color:var(--mute)}
+.cpu b{color:var(--ink);font-weight:500}
+pre.src{margin:0;max-height:480px;overflow:auto;font-size:13px;line-height:1.5;background:var(--bg);border-radius:8px;padding:10px 0}
+pre.src span{display:inline-block;width:3.6em;padding-right:1em;text-align:right;color:var(--mute);user-select:none}
+.note{font-size:13.5px;color:var(--mute);margin:8px 0 0}
+details summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;align-items:center}
+details ul{margin:6px 0;padding-left:1.2em}details li{margin:4px 0}
+.drop{position:fixed;inset:0;background:color-mix(in srgb,var(--blue) 30%,transparent);border:4px dashed var(--blue);display:none;place-items:center;font-size:26px;font-weight:700;color:#fff;z-index:20}
+.drop.on{display:grid}
+.banner{grid-column:1/-1;padding:10px 14px;border-radius:10px;border:1px solid var(--warn);color:var(--warn);font-size:14.5px;display:none}
+.banner.on{display:block}
+@media(max-width:980px){main{grid-template-columns:minmax(0,1fr)}.split{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){header{position:static}.clock{font-size:18px}.sens{grid-template-columns:6em minmax(0,1fr) 3.8em}}

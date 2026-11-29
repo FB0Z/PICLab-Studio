@@ -1,0 +1,11 @@
+const PIC18 = require('../../js/pic18.js');
+const fs = require('fs');
+const c = new PIC18();
+c.ramInit = 'zero';
+c.loadHex(fs.readFileSync(process.argv[2], 'utf8'));
+const steps = +(process.argv[3] || 2000);
+for (let i = 0; i < steps; i++) c.step();
+const out = {};
+for (let a = 0; a < 0x100; a++) out[a] = c.ram[a];
+for (const a of [0xFE8, 0xFE9, 0xFEA, 0xFF3, 0xFF4, 0xFE0, 0xFF6, 0xFF7, 0xFF5]) out[a] = c.ram[a];
+process.stdout.write(JSON.stringify(out));
