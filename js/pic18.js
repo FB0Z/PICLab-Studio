@@ -62,38 +62,132 @@ class PIC18 {
   }
 
   // ---------- program loading ----------
+  
   loadHex(text) {
-    this.prog.fill(0xFF); this.eeprom.fill(0xFF);
-    this.config = Uint8Array.from(CONFIG_DEFAULT); this.configProgrammed.fill(false);
-    let upper = 0, words = 0, ignored = 0, sawEOF = false;
+    // Stage firmware before modifying the current CPU.
+    const prog = new Uint8Array(0x8000).fill(0xFF);
+    const eeprom = new Uint8Array(256).fill(0xFF);
+    const config = Uint8Array.from(CONFIG_DEFAULT);
+    const configProgrammed = new Array(14).fill(false);
+
+    let upper = 0;
+    let words = 0;
+    let ignored = 0;
+    let sawEOF = false;
+    let programBytes = 0;
+
     const lines = text.split(/\r?\n/);
+
     for (let ln = 0; ln < lines.length; ln++) {
       const line = lines[ln].trim();
+
       if (!line) continue;
-      if (line[0] !== ':') throw new Error(`Line ${ln+1}: not an Intel HEX record`);
-      const bytes = [];
-      for (let i = 1; i < line.length; i += 2) bytes.push(parseInt(line.substr(i, 2), 16));
-      if (bytes.some(Number.isNaN)) throw new Error(`Line ${ln+1}: bad hex digits`);
-      const len = bytes[0], addr = (bytes[1] << 8) | bytes[2], type = bytes[3];
-      if (bytes.length !== len + 5) throw new Error(`Line ${ln+1}: wrong record length`);
-      if ((bytes.reduce((a, b) => a + b, 0) & 0xFF) !== 0) throw new Error(`Line ${ln+1}: checksum error`);
+
+      const fail = msg => {
+        throw new Error(`Line ${ln + 1}: ${msg}`);
+      };
+
+      if (sawEOF) {
+        fail('Data after end-of-file record');
+      }
+
+      if (!/^:(?:[0-9a-fA-F]{2}){5,}$/.test(line)) {
+        fail('Invalid Intel HEX record');
+      }
+
+      const bytes = line.slice(1)
+        .match(/../g)
+        .map(b => parseInt(b, 16));
+
+      const len = bytes[0];
+      const addr = (bytes[1] << 8) | bytes[2];
+      const type = bytes[3];
+
+      if (bytes.length !== len + 5) {
+        fail('Wrong record length');
+      }
+
+      if ((bytes.reduce((a, b) => a + b, 0) & 0xFF) !== 0) {
+        fail('Checksum error');
+      }
+
       const data = bytes.slice(4, 4 + len);
+
       if (type === 0) {
+
         for (let i = 0; i < len; i++) {
           const a = upper + addr + i;
-          if (a < 0x8000) { this.prog[a] = data[i]; if (a % 2 === 0) words++; }
-          else if (a >= 0x300000 && a < 0x30000E) { this.config[a - 0x300000] = data[i]; this.configProgrammed[a - 0x300000] = true; }
-          else if (a >= 0xF00000 && a < 0xF00100) this.eeprom[a - 0xF00000] = data[i];
-          else ignored++;
+
+          if (a < 0x8000) {
+            prog[a] = data[i];
+            programBytes++;
+
+            if (a % 2 === 0) words++;
+
+          } else if (a >= 0x300000 && a < 0x30000E) {
+            config[a - 0x300000] = data[i];
+            configProgrammed[a - 0x300000] = true;
+
+          } else if (a >= 0xF00000 && a < 0xF00100) {
+            eeprom[a - 0xF00000] = data[i];
+
+          } else {
+            ignored++;
+          }
         }
-      } else if (type === 1) { sawEOF = true; break; }
-      else if (type === 4) upper = ((data[0] << 8) | data[1]) << 16;
-      else if (type === 2) upper = ((data[0] << 8) | data[1]) << 4;
+
+      } else if (type === 1) {
+
+        if (len !== 0 || addr !== 0) {
+          fail('Invalid end-of-file record');
+        }
+
+        sawEOF = true;
+
+      } else if (type === 2 || type === 4) {
+
+        if (len !== 2 || addr !== 0) {
+          fail('Invalid extended address record');
+        }
+
+        upper = ((data[0] << 8) | data[1])
+          * (type === 4 ? 65536 : 16);
+
+      } else if (type === 3 || type === 5) {
+
+        if (len !== 4 || addr !== 0) {
+          fail('Invalid start address record');
+        }
+
+        // PIC18 starts at its reset vector.
+
+      } else {
+        fail('Unsupported record type');
+      }
     }
-    if (!sawEOF) throw new Error('No end-of-file record: the file looks incomplete');
+
+    if (!sawEOF) {
+      throw new Error('No end-of-file record: the file looks incomplete');
+    }
+
+    if (!programBytes) {
+      throw new Error('No PIC18F452 program memory data found');
+    }
+
+    // Apply firmware only after successful validation.
+    this.prog.set(prog);
+    this.eeprom.set(eeprom);
+    this.config.set(config);
+    this.configProgrammed = configProgrammed;
+
     this.programLoaded = true;
     this.reset('por');
-    return { words, ignored, config: this.configSummary() };
+
+    return {
+      words,
+      ignored,
+      config: this.configSummary()
+    };
   }
 
   configSummary() {
